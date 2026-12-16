@@ -1,0 +1,27 @@
+name: Security Sandbox CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-sandbox:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.11"
+      - name: Run doctor preflight
+        run: python3 scripts/doctor.py
+      - name: Run clean security verification suite
+        run: python3 -m unittest discover -s tests -v
+      - name: Prove tests catch injected vulnerabilities
+        run: |
+          ! TASKFLOW_VULN_MODE=bola-workspace-id python3 -m unittest tests/test_02_access_control_r3.py
+          ! TASKFLOW_VULN_MODE=mcp-token-passthrough python3 -m unittest tests/test_05_agent_mcp_r3.py
+          ! TASKFLOW_VULN_MODE=rag-cross-tenant-leak python3 -m unittest tests/test_06_rag_memory_r3.py

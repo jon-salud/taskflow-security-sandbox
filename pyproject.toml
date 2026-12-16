@@ -1,0 +1,9 @@
+[project]
+name = "taskflow-security-sandbox"
+version = "0.1.0"
+description = "Zero-Docker local Web, API, and deterministic mock-LLM/RAG/MCP security testing sandbox."
+requires-python = ">=3.9"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
