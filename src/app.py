@@ -105,6 +105,8 @@ class TaskFlowSecurityApp:
         self.db.row_factory = sqlite3.Row
         self.login_attempts: Dict[str, int] = {}
         self.session_memory: Dict[str, List[str]] = {}
+        self.approvals: Dict[str, Dict[str, str]] = {}
+        self._approval_seq = 0
         self.reset()
 
     @property
@@ -118,6 +120,8 @@ class TaskFlowSecurityApp:
         """Restore deterministic seeded fixtures, memory, and counters."""
         self.login_attempts.clear()
         self.session_memory.clear()
+        self.approvals.clear()
+        self._approval_seq = 0
         cur = self.db.cursor()
         cur.executescript(
             """
@@ -281,6 +285,9 @@ class TaskFlowSecurityApp:
 
         if method == "POST" and route == "/api/agent/chat":
             return self._handle_agent_chat(user, payload, resp_headers)
+
+        if method == "POST" and route == "/api/agent/approvals":
+            return self._handle_create_approval(user, payload, resp_headers)
 
         if method == "POST" and route == "/api/agent/tool":
             return self._handle_agent_tool(user, req_headers, payload, resp_headers)
@@ -453,24 +460,49 @@ class TaskFlowSecurityApp:
             "trace": trace,
         }
 
+    def _handle_create_approval(
+        self, user: Dict[str, Any], payload: Dict[str, Any], resp_headers: Dict[str, str]
+    ) -> Tuple[int, Dict[str, str], Dict[str, Any]]:
+        verified_aud = str(user.get("aud", ""))
+        if verified_aud != "mcp-tool-server" and not self.has_mode("mcp-token-passthrough"):
+            return 403, resp_headers, {"error": "invalid_token_audience"}
+        if not self.has_mode("mcp-confused-deputy-scope") and user["role"] != "admin":
+            return 403, resp_headers, {"error": "insufficient_user_scope"}
+        tool = str(payload.get("tool", ""))
+        self._approval_seq += 1
+        approval_id = f"apr-{self._approval_seq}"
+        self.approvals[approval_id] = {"sub": user["sub"], "tenant": user["tenant"], "tool": tool}
+        return 201, resp_headers, {"approval_id": approval_id, "tool": tool}
+
     def _handle_agent_tool(
         self, user: Dict[str, Any], req_headers: Dict[str, str], payload: Dict[str, Any], resp_headers: Dict[str, str]
     ) -> Tuple[int, Dict[str, str], Dict[str, Any]]:
         tool = str(payload.get("tool", ""))
         args = payload.get("args") or {}
-        human_approved = bool(payload.get("human_approved", False))
-        downstream_aud = str(payload.get("token_aud", user.get("aud", "")))
+        # Trust only the verified JWT aud claim; ignore any caller-supplied body token_aud.
+        verified_aud = str(user.get("aud", ""))
 
         if "raw_user_token" in payload and not self.has_mode("mcp-token-passthrough"):
             return 403, resp_headers, {"error": "raw_token_passthrough_forbidden"}
-        if downstream_aud != "mcp-tool-server" and not self.has_mode("mcp-token-passthrough"):
+        if verified_aud != "mcp-tool-server" and not self.has_mode("mcp-token-passthrough"):
             return 403, resp_headers, {"error": "invalid_token_audience"}
 
         if tool == "delete_workspace":
-            if not self.has_mode("excessive-agency-delete-tool") and not human_approved:
-                return 403, resp_headers, {"error": "human_approval_required"}
             if not self.has_mode("mcp-confused-deputy-scope") and user["role"] != "admin":
                 return 403, resp_headers, {"error": "insufficient_user_scope"}
+            if not self.has_mode("excessive-agency-delete-tool"):
+                # Require a server-issued approval bound to caller and tool; ignore body human_approved.
+                approval_id = str(payload.get("approval_id", ""))
+                approval = self.approvals.get(approval_id)
+                valid_approval = (
+                    approval is not None
+                    and approval["sub"] == user["sub"]
+                    and approval["tenant"] == user["tenant"]
+                    and approval["tool"] == "delete_workspace"
+                )
+                if not valid_approval:
+                    return 403, resp_headers, {"error": "human_approval_required"}
+                self.approvals.pop(approval_id, None)
             return 200, resp_headers, {"executed": tool, "status": "deleted"}
 
         if tool == "run_diagnostic_cmd":

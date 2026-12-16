@@ -20,9 +20,9 @@ class WebInputOutputSecurityTests(unittest.TestCase):
         self.assertEqual(ok_status, 200)
         self.assertEqual([i["id"] for i in ok_body["items"]], [101])
 
-        # Injected payload must not return Bob's ticket 102
+        # Injected payload must not leak Bob's ticket 102 or Tenant B's ticket 201
         status, _, body = self.app.handle_request(
-            "GET", "/api/tickets/search?q=nope%27%20OR%20%271%27%3D%271", self.alice_headers
+            "GET", "/api/tickets/search?q=nope%25%27%20OR%20%271%27%3D%271%27%20--%20", self.alice_headers
         )
         self.assertEqual(status, 200)
         self.assertEqual(body["items"], [])

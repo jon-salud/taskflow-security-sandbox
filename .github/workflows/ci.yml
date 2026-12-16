@@ -21,7 +21,4 @@ jobs:
       - name: Run clean security verification suite
         run: python3 -m unittest discover -s tests -v
       - name: Prove tests catch injected vulnerabilities
-        run: |
-          ! TASKFLOW_VULN_MODE=bola-workspace-id python3 -m unittest tests/test_02_access_control_r3.py
-          ! TASKFLOW_VULN_MODE=mcp-token-passthrough python3 -m unittest tests/test_05_agent_mcp_r3.py
-          ! TASKFLOW_VULN_MODE=rag-cross-tenant-leak python3 -m unittest tests/test_06_rag_memory_r3.py
+        run: python3 scripts/verify_vuln_detection.py
