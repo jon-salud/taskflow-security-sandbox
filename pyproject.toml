@@ -1,6 +1,7 @@
 [project]
 name = "taskflow-security-sandbox"
-version = "0.1.0"
+version = "1.0.0"
+license = { text = "MIT" }
 description = "Zero-Docker local Web, API, and deterministic mock-LLM/RAG/MCP security testing sandbox."
 requires-python = ">=3.9"
 
